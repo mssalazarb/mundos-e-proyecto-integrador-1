@@ -13,6 +13,20 @@ test('GET /health responde ok', async () => {
   assert.deepEqual(res.body, { status: 'ok' });
 });
 
+test('GET /version informa versión y commit desplegados', async () => {
+  const res = await request(app).get('/version');
+  assert.equal(res.status, 200);
+  assert.match(res.body.version, /^\d+\.\d+\.\d+/);
+  assert.ok(res.body.commit);
+  assert.ok(res.body.builtAt);
+  assert.equal(res.headers['cache-control'], 'no-store');
+});
+
+test('GET /metrics expone passfly_build_info con la versión', async () => {
+  const res = await request(app).get('/metrics');
+  assert.match(res.text, /passfly_build_info\{version="[^"]+",commit="[^"]+"\} 1/);
+});
+
 test('POST /api/v1/passwords genera una contraseña', async () => {
   const res = await request(app).post('/api/v1/passwords').send({ length: 20, symbols: false });
   assert.equal(res.status, 200);

@@ -58,4 +58,17 @@ $('copy').addEventListener('click', async () => {
   }
 });
 
+async function showVersion() {
+  try {
+    const res = await fetch('/version');
+    if (!res.ok) return;
+    const v = await res.json();
+    const built = v.builtAt && v.builtAt !== 'local' ? ` · construido ${v.builtAt.replace('T', ' ').replace('Z', ' UTC')}` : '';
+    $('version').textContent = `v${v.version} · commit ${v.commit}${built}`;
+  } catch {
+    // La versión es informativa: si falla, no se muestra.
+  }
+}
+
 generate();
+showVersion();

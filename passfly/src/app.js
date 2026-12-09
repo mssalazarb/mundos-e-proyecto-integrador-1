@@ -6,6 +6,7 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const passwordsRouter = require('./routes/passwords');
 const { register, httpMetrics } = require('./metrics');
+const appVersion = require('./version');
 
 function createApp({ rateLimitMax = 60 } = {}) {
   const app = express();
@@ -29,6 +30,11 @@ function createApp({ rateLimitMax = 60 } = {}) {
   app.use(express.json({ limit: '1kb' }));
 
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+
+  app.get('/version', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(appVersion);
+  });
 
   app.get('/metrics', async (_req, res) => {
     res.set('Content-Type', register.contentType);
