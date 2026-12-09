@@ -43,3 +43,15 @@ variable "admin_cidr" {
     error_message = "admin_cidr debe ser un CIDR válido."
   }
 }
+
+variable "data_volume_size" {
+  description = "Tamaño (GB) del volumen EBS persistente con las métricas de Prometheus y los datos de Grafana."
+  type        = number
+  default     = 10
+}
+
+variable "metrics_retention" {
+  description = "Retención de las métricas históricas en Prometheus (p. ej. 30d)."
+  type        = string
+  default     = "30d"
+}

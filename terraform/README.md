@@ -12,7 +12,7 @@ GitHub Actions ──OIDC──▶ AWS
 | Directorio | Contenido | Quién lo ejecuta |
 |---|---|---|
 | `bootstrap/` | Bucket S3 de estado, repositorio ECR, proveedor OIDC y roles IAM (`passfly-github-ci`, `-plan`, `-cd`) | Workflow **Bootstrap**, una vez |
-| `main/` | VPC, subred pública, security group, rol de instancia, EC2 Ubuntu 24.04, IP elástica | Los pipelines |
+| `main/` | VPC, subred pública, security group, rol de instancia, EC2 Ubuntu 24.04, IP elástica, volumen EBS de datos, documento SSM de despliegue | Los pipelines |
 | `monitoring/` | `prometheus.yml` y dashboard/provisioning de Grafana (los lee `main/` y el compose local) | — |
 
 Seguridad: sin claves de AWS en GitHub (OIDC) y **tres roles con mínimo privilegio**: CI solo sube a ECR, PLAN solo lee (pull requests) y CD despliega únicamente desde el environment `production`. Además: sin SSH (acceso por SSM), IMDSv2 obligatorio, disco cifrado, imágenes ECR inmutables con escaneo, Prometheus no expuesto y Grafana restringido por CIDR.
@@ -77,6 +77,9 @@ Actions → **CD Deploy** → *Run workflow* → acción `destroy`. Después, si
 ## Notas
 
 - `bootstrap/` solo se ejecuta con el workflow manual **Bootstrap** (usa claves estáticas porque crea los propios roles OIDC). Los cambios en ese directorio únicamente se validan en CI.
-- Cada imagen nueva (o cambio en `monitoring/` o en el cloud-init) **reemplaza la instancia** (`user_data_replace_on_change`); la IP elástica se conserva. Hay unos minutos de indisponibilidad.
+- **La instancia no se reemplaza en cada despliegue.** Terraform la crea una vez (`cloud-init` solo instala Docker); cada imagen nueva o cambio en `monitoring/` se aplica ejecutando el documento SSM `passfly-deploy` desde el pipeline (`docker compose pull` + `up -d`).
+- Prometheus y Grafana guardan sus datos en un **volumen EBS** (`/data`, 10 GB, retención de 30 días), por lo que las métricas históricas se conservan entre despliegues. `destroy` elimina también el volumen.
+- **Al adoptar esta mejora** hay que volver a ejecutar el workflow **Bootstrap** para que los roles IAM incluyan los permisos de SSM (`ssm:SendCommand` y gestión del documento `passfly-*`).
+- Variables nuevas en `main/`: `data_volume_size` (GB, por defecto 10) y `metrics_retention` (por defecto `30d`).
 - Costo aproximado: una `t3.micro`, 20 GB de disco y una IP elástica. Destruye el stack al terminar la demo.
 - `ec2:*` en el rol CD es amplio a propósito para simplificar; en producción conviene acotarlo.

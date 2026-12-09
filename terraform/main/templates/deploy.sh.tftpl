@@ -1,0 +1,91 @@
+#!/bin/bash
+# Despliegue idempotente de PassFly + Prometheus + Grafana. Lo ejecuta SSM Run Command.
+set -euo pipefail
+export HOME=/root
+IMAGE="{{ image }}"
+
+# 1) El host debe haber terminado cloud-init (Docker instalado)
+cloud-init status --wait >/dev/null 2>&1 || true
+
+# 2) Volumen de datos persistente (Prometheus y Grafana). Se formatea solo la primera vez.
+DEV=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${volume_id}
+for i in $(seq 1 60); do
+  [ -e "$DEV" ] && break
+  sleep 5
+done
+[ -e "$DEV" ] || { echo "No se encontró el volumen de datos $DEV"; exit 1; }
+blkid "$DEV" >/dev/null 2>&1 || mkfs.ext4 -L passfly-data "$DEV"
+mkdir -p /data
+grep -q '^LABEL=passfly-data ' /etc/fstab || echo 'LABEL=passfly-data /data ext4 defaults,nofail 0 2' >> /etc/fstab
+mountpoint -q /data || mount /data
+mkdir -p /data/prometheus /data/grafana
+chown 65534:65534 /data/prometheus   # usuario "nobody" de Prometheus
+chown 472:472 /data/grafana          # usuario de Grafana
+
+# 3) Configuración de monitoreo
+install -d /opt/passfly/monitoring/grafana/provisioning/datasources \
+           /opt/passfly/monitoring/grafana/provisioning/dashboards \
+           /opt/passfly/monitoring/grafana/dashboards
+echo '${prometheus_yml}' | base64 -d | gunzip > /opt/passfly/monitoring/prometheus.yml
+echo '${datasource_yml}' | base64 -d | gunzip > /opt/passfly/monitoring/grafana/provisioning/datasources/datasource.yml
+echo '${dashboards_yml}' | base64 -d | gunzip > /opt/passfly/monitoring/grafana/provisioning/dashboards/dashboards.yml
+echo '${dashboard_json}' | base64 -d | gunzip > /opt/passfly/monitoring/grafana/dashboards/passfly.json
+
+# 4) Variables y docker-compose
+umask 077
+cat > /opt/passfly/.env <<ENVEOF
+PASSFLY_IMAGE=$IMAGE
+GRAFANA_ADMIN_PASSWORD=${grafana_password}
+ENVEOF
+umask 022
+
+cat > /opt/passfly/docker-compose.yml <<'COMPOSEEOF'
+services:
+  passfly:
+    image: $${PASSFLY_IMAGE}
+    restart: unless-stopped
+    ports:
+      - "80:3000"
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${retention}
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - /data/prometheus:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+  grafana:
+    image: grafana/grafana:11.3.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: $${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - /data/grafana:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+COMPOSEEOF
+
+# 5) Solo se recrean los contenedores cuyo diseño cambió (normalmente solo passfly)
+cd /opt/passfly
+docker compose pull passfly
+docker compose up -d --remove-orphans
+docker image prune -f >/dev/null
+
+# 6) Verificación
+for i in $(seq 1 30); do
+  curl -fsS http://127.0.0.1/health >/dev/null && { echo "PassFly OK: $IMAGE"; exit 0; }
+  sleep 2
+done
+echo "PassFly no respondió en /health"
+docker compose ps
+docker compose logs --tail=50 passfly
+exit 1

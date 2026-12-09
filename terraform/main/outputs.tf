@@ -33,3 +33,13 @@ output "image_tag" {
   description = "Tag desplegado actualmente (lo reutiliza el pipeline de solo-Terraform)"
   value       = var.image_tag
 }
+
+output "deploy_document_name" {
+  description = "Documento SSM que despliega la app (lo ejecuta el pipeline)"
+  value       = aws_ssm_document.deploy.name
+}
+
+output "data_volume_id" {
+  description = "Volumen EBS persistente con las métricas históricas"
+  value       = aws_ebs_volume.data.id
+}

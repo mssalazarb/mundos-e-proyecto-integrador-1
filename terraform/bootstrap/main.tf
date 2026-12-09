@@ -210,6 +210,39 @@ data "aws_iam_policy_document" "cd" {
     ]
   }
 
+  # Despliegue sin reemplazar la instancia: ejecutar el documento SSM sobre el EC2
+  statement {
+    sid     = "SsmEjecutarDeploy"
+    actions = ["ssm:SendCommand"]
+    resources = [
+      "arn:aws:ssm:${var.aws_region}:${local.account_id}:document/passfly-*",
+      "arn:aws:ec2:${var.aws_region}:${local.account_id}:instance/*",
+    ]
+  }
+
+  statement {
+    sid       = "SsmConsultarEjecucion"
+    actions   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations", "ssm:DescribeInstanceInformation"]
+    resources = ["*"]
+  }
+
+  # Terraform gestiona el documento passfly-deploy
+  statement {
+    sid       = "SsmCrearDocumento"
+    actions   = ["ssm:CreateDocument"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "SsmDocumentoPassfly"
+    actions = [
+      "ssm:UpdateDocument", "ssm:UpdateDocumentDefaultVersion", "ssm:DeleteDocument",
+      "ssm:DescribeDocument", "ssm:DescribeDocumentPermission", "ssm:GetDocument",
+      "ssm:AddTagsToResource", "ssm:RemoveTagsFromResource", "ssm:ListTagsForResource",
+    ]
+    resources = ["arn:aws:ssm:${var.aws_region}:${local.account_id}:document/passfly-*"]
+  }
+
   statement {
     sid       = "AmiPublicaUbuntu"
     actions   = ["ssm:GetParameter"]
@@ -280,6 +313,10 @@ data "aws_iam_policy_document" "plan" {
       "ecr:GetRepositoryPolicy",
       "ecr:GetLifecyclePolicy",
       "ssm:GetParameter",
+      "ssm:DescribeDocument",
+      "ssm:DescribeDocumentPermission",
+      "ssm:GetDocument",
+      "ssm:ListTagsForResource",
     ]
     resources = ["*"]
   }

@@ -25,8 +25,9 @@ PassFly es un generador de contraseñas seguras y aleatorias (sin login, sin bas
 10. [Puesta en marcha](#10-puesta-en-marcha)
 11. [Desarrollo local](#11-desarrollo-local)
 12. [Evidencias](#12-evidencias)
-13. [Costos, limitaciones y mejoras](#13-costos-limitaciones-y-mejoras)
-14. [Estructura del repositorio](#14-estructura-del-repositorio)
+13. [Mejora: despliegue sin reemplazar la instancia y métricas persistentes](#13-mejora-despliegue-sin-reemplazar-la-instancia-y-métricas-persistentes)
+14. [Costos, limitaciones y mejoras](#14-costos-limitaciones-y-mejoras)
+15. [Estructura del repositorio](#15-estructura-del-repositorio)
 
 ---
 
@@ -97,8 +98,8 @@ Correspondencia entre lo que pide el Proyecto 1 del PIN y lo implementado.
 | Workflow `.yml` en GitHub Actions | [`.github/workflows/`](.github/workflows/) |
 | Archivos Terraform (`.tf`) para levantar la infraestructura | [`terraform/`](terraform/) |
 | `Dockerfile` y artefacto generado | [`passfly/Dockerfile`](passfly/Dockerfile) · imagen `passfly:<sha>` en ECR |
-| SBOM (CycloneDX/SPDX) | Artefacto `sbom` de cada ejecución de CI: `sbom.cdx.json` (CycloneDX) y `sbom-image.spdx.json` (SPDX) |
-| Captura del dashboard de métricas básicas | [`docs/evidencias/`](docs/evidencias/) · dashboard en [`terraform/monitoring/`](terraform/monitoring/grafana/dashboards/passfly.json) |
+| SBOM (CycloneDX/SPDX) | [`sbom/`](sbom/) (descargado del artefacto `sbom` de CI): `sbom.cdx.json` (CycloneDX) y `sbom-image.spdx.json` (SPDX) |
+| Captura del dashboard de métricas básicas | [`images/Dashboard.png`](images/Dashboard.png) · dashboard en [`terraform/monitoring/`](terraform/monitoring/grafana/dashboards/passfly.json) |
 
 ### Criterios de evaluación
 
@@ -121,7 +122,7 @@ Cinco workflows en [`.github/workflows/`](.github/workflows/):
 | **CI PassFly** | `ci-passfly.yml` | PR o push que toque `passfly/**`; manual | Valida, prueba, escanea, construye y publica la imagen |
 | **CD Deploy** | `cd-deploy.yml` | CI exitoso en `main`; manual | Despliega todo: aplica Terraform con la imagen recién publicada. Permite `destroy` |
 | **Terraform** | `terraform.yml` | PR o push que toque `terraform/**` | PR: `fmt` + `validate` + **plan** (solo lectura). `main`: **apply** reutilizando la imagen desplegada |
-| *(reutilizable)* | `_terraform-apply.yml` | Lo llaman CD Deploy y Terraform | `init` → `fmt` → `validate` → `plan` → `apply` serializado |
+| *(reutilizable)* | `_terraform-apply.yml` | Lo llaman CD Deploy y Terraform | `init` → `fmt` → `validate` → `plan` → `apply` → **despliegue por SSM**, serializado |
 
 ### CI PassFly
 
@@ -181,9 +182,9 @@ Dos módulos Terraform (≥ 1.10, estado remoto en S3 con bloqueo nativo `use_lo
 | Módulo | Recursos | Quién lo aplica |
 |---|---|---|
 | [`terraform/bootstrap`](terraform/bootstrap) | Bucket S3 de estado (versionado, cifrado, sin acceso público) · repositorio **ECR** (tags inmutables, escaneo al subir, política de retención) · proveedor **OIDC** de GitHub · roles `passfly-github-ci`, `-plan` y `-cd` | Workflow **Bootstrap** |
-| [`terraform/main`](terraform/main) | **VPC** y subred pública · **security group** · rol e instance profile · **EC2** `t3.micro` Ubuntu 24.04 · **IP elástica** | Workflows **CD Deploy** y **Terraform** |
+| [`terraform/main`](terraform/main) | **VPC** y subred pública · **security group** · rol e instance profile · **EC2** `t3.micro` Ubuntu 24.04 · **IP elástica** · **volumen EBS** de datos · documento **SSM** de despliegue | Workflows **CD Deploy** y **Terraform** |
 
-En la instancia, `cloud-init` instala Docker y levanta con Docker Compose tres contenedores: `passfly` (puerto 80), `prometheus` (solo `localhost`) y `grafana` (puerto 3001). Los archivos de monitoreo se incluyen en el `user_data` desde [`terraform/monitoring/`](terraform/monitoring/).
+En la instancia, `cloud-init` solo instala Docker; el documento SSM `passfly-deploy` monta el volumen de datos y levanta con Docker Compose tres contenedores: `passfly` (puerto 80), `prometheus` (solo `localhost`) y `grafana` (puerto 3001). Los archivos de monitoreo se incluyen en el `user_data` desde [`terraform/monitoring/`](terraform/monitoring/).
 
 ## 7. Contenedor
 
@@ -207,12 +208,12 @@ En la instancia, `cloud-init` instala Docker y levanta con Docker Compose tres c
 | **Aplicación** | `helmet` (CSP, cabeceras), rate limiting (60 peticiones/min por IP), validación estricta de entradas, `Cache-Control: no-store`, errores sin *stack traces*, contraseñas nunca registradas ni expuestas en métricas |
 | **Acceso a AWS** | **OIDC**: sin claves permanentes en los pipelines; credenciales temporales por ejecución |
 | **Mínimo privilegio** | Tres roles con confianza acotada: **CI** (solo sube a ECR, solo rama `main`), **PLAN** (solo lectura, solo pull requests) y **CD** (despliega, solo desde el environment `production`) |
-| **Infraestructura** | Sin SSH (acceso por SSM), IMDSv2 obligatorio, disco cifrado, Prometheus no expuesto, Grafana restringible por CIDR (`ADMIN_CIDR`), estado de Terraform cifrado y versionado |
+| **Infraestructura** | Sin SSH (acceso y despliegue por SSM), IMDSv2 obligatorio, disco cifrado, Prometheus no expuesto, Grafana restringible por CIDR (`ADMIN_CIDR`), estado de Terraform cifrado y versionado |
 
 ## 9. Observabilidad
 
 - La app expone en `/metrics`: `passfly_passwords_generated_total`, `passfly_http_request_duration_seconds` y las métricas estándar del proceso Node.js. Nunca incluyen contraseñas.
-- **Prometheus** recoge las métricas cada 15 s ([`prometheus.yml`](terraform/monitoring/prometheus.yml)).
+- **Prometheus** recoge las métricas cada 15 s ([`prometheus.yml`](terraform/monitoring/prometheus.yml)) y las guarda **30 días** en un volumen EBS persistente: el histórico sobrevive a los despliegues ([§13](#13-mejora-despliegue-sin-reemplazar-la-instancia-y-métricas-persistentes)).
 - **Grafana** carga el *datasource* y el dashboard **PassFly - Overview** por aprovisionamiento ([`passfly.json`](terraform/monitoring/grafana/dashboards/passfly.json)), sin configuración manual:
 
 | Panel | Métrica |
@@ -261,32 +262,86 @@ docker compose up --build   # app :3000 · Prometheus :9090 · Grafana :3001 (ad
 
 ## 12. Evidencias
 
-Carpeta [`docs/evidencias/`](docs/evidencias/). Capturas y/o video para la presentación:
+Capturas en [`images/`](images/) y SBOM en [`sbom/`](sbom/).
 
-- [ ] Ejecución de **CI PassFly** en verde (lint, test, security, build)
-- [ ] Paso **Snyk** ejecutado y proyecto registrado en app.snyk.io
-- [ ] Imagen publicada en **ECR** (tag = SHA del commit)
-- [ ] Ejecución de **CD Deploy** con `terraform apply` y resumen de URLs
-- [ ] Recursos creados en **AWS** (EC2, VPC, S3, ECR)
-- [ ] **PassFly** funcionando en el navegador
-- [ ] Dashboard **PassFly - Overview** de Grafana con datos
-- [ ] **SBOM** descargado (`sbom.cdx.json` y `sbom-image.spdx.json`)
-- [ ] *(Opcional)* Video corto de 2 a 3 minutos: `push` → pipeline → despliegue → dashboard
+| Evidencia | Archivo |
+|---|---|
+| Workflows de GitHub Actions | [`github_actions.png`](images/github_actions.png) |
+| Ejecución de **CI PassFly** en verde (lint, test, security, build) | [`ci_passfly.png`](images/ci_passfly.png) |
+| Paso **Snyk** ejecutado | [`snyk_scan.png`](images/snyk_scan.png) |
+| Proyecto registrado en app.snyk.io | [`snyk_project.png`](images/snyk_project.png) |
+| Imagen publicada en **ECR** (repositorio y tags = SHA del commit) | [`ecr_aws.png`](images/ecr_aws.png) · [`ecr_passfly_versions.png`](images/ecr_passfly_versions.png) |
+| Ejecución de **CD Deploy** con `terraform apply` | [`cd_passfly.png`](images/cd_passfly.png) · [`cd_stages_passfly.png`](images/cd_stages_passfly.png) |
+| Instancia **EC2** creada en AWS | [`ec2_passfly.png`](images/ec2_passfly.png) |
+| **PassFly** funcionando en el navegador | [`passfly_web.png`](images/passfly_web.png) |
+| Dashboard **PassFly - Overview** de Grafana con datos | [`Dashboard.png`](images/Dashboard.png) |
+| **SBOM** CycloneDX y SPDX | [`sbom/sbom.cdx.json`](sbom/sbom.cdx.json) · [`sbom/sbom-image.spdx.json`](sbom/sbom-image.spdx.json) |
 
-## 13. Costos, limitaciones y mejoras
+### Error 500 forzado para validar el monitoreo
 
-**Costos aproximados:** una `t3.micro`, 20 GB de disco gp3 y una IP elástica asociada. **Destruir el stack al terminar la demo.**
+Para comprobar que Prometheus y Grafana detectan fallos reales, la aplicación incluye **a propósito** un error controlado (commit `40a6bfa`): si `POST /api/v1/passwords` recibe `length = 22`, responde **HTTP 500**.
+
+- Incrementa el contador `passfly_forced_errors_total` (ver [`metrics.js`](passfly/src/metrics.js)), visible en `/metrics`.
+- El dashboard incluye paneles de errores que reflejan estas respuestas 5xx.
+- No es un defecto: es una prueba de observabilidad. **Para reproducirlo:**
+
+```bash
+curl -i http://<ip>/api/v1/passwords -H 'Content-Type: application/json' -d '{"length":22}'
+# HTTP/1.1 500 Internal Server Error
+```
+
+Debe retirarse antes de un uso en producción.
+
+> No se incluye video; la evidencia se documenta con las capturas anteriores.
+
+## 13. Mejora: despliegue sin reemplazar la instancia y métricas persistentes
+
+**Problema original.** La imagen de PassFly iba dentro del `user_data` de la EC2 con `user_data_replace_on_change = true`, así que **cada despliegue destruía y recreaba la instancia**. Además, Prometheus y Grafana guardaban sus datos en el sistema de archivos del contenedor. Resultado: minutos de indisponibilidad y **pérdida de todas las métricas históricas** en cada despliegue.
+
+**Solución.**
+
+| Cambio | Dónde | Efecto |
+|---|---|---|
+| La instancia ya no depende de la imagen: `cloud-init` solo instala Docker y `ignore_changes = [ami, user_data]` | [`compute.tf`](terraform/main/compute.tf), [`cloud-init.yaml.tftpl`](terraform/main/templates/cloud-init.yaml.tftpl) | La EC2 se crea una vez y no se reemplaza |
+| El despliegue se hace por **AWS Systems Manager** con el documento `passfly-deploy` (`docker compose pull` + `up -d`) | [`deploy.tf`](terraform/main/deploy.tf), [`deploy.sh.tftpl`](terraform/main/templates/deploy.sh.tftpl), paso *Desplegar contenedores (SSM)* en [`_terraform-apply.yml`](.github/workflows/_terraform-apply.yml) | Solo se recrea el contenedor `passfly` (segundos de corte). Prometheus y Grafana siguen corriendo |
+| **Volumen EBS** separado de 10 GB (cifrado, gp3), montado en `/data` | [`deploy.tf`](terraform/main/deploy.tf) | Guarda la base de Prometheus (`/data/prometheus`) y Grafana (`/data/grafana`); sobrevive a los despliegues |
+| Retención de métricas de **30 días** (`--storage.tsdb.retention.time`) | variable `metrics_retention` | El histórico se conserva y se acota el disco |
+| Permisos IAM para `ssm:SendCommand` y para gestionar el documento | [`terraform/bootstrap/main.tf`](terraform/bootstrap/main.tf) | Sin abrir SSH ni puertos nuevos |
+| Panel "Contraseñas generadas" usa `increase(...[$__range])` | [`passfly.json`](terraform/monitoring/grafana/dashboards/passfly.json) | Los contadores vuelven a 0 al reiniciar la app; así el total no se distorsiona |
+
+**Nuevo flujo de un despliegue**
+
+```
+CI → imagen :sha en ECR → CD Deploy → terraform apply (sin cambios en la EC2)
+                                    → SSM Run Command "passfly-deploy"
+                                         ├─ monta el volumen /data (formatea solo la 1.ª vez)
+                                         ├─ escribe configuración de Prometheus/Grafana
+                                         └─ docker compose pull + up -d  (nuevo tag de passfly)
+```
+
+El documento SSM también se ejecuta tras un cambio en `terraform/` o en `terraform/monitoring/`, por lo que la configuración de monitoreo se actualiza sin reemplazar nada.
+
+**Notas de operación**
+- **Primera aplicación de la mejora:** hay que **volver a ejecutar el workflow Bootstrap** para que los roles IAM reciban los permisos de SSM. Después, el siguiente despliegue crea el volumen, lo monta y pasa Prometheus y Grafana a usarlo. El histórico acumulado *dentro de contenedores anteriores* no se migra: la persistencia empieza desde ese despliegue.
+- **`destroy` borra también el volumen** y, con él, las métricas. Para conservarlas, no ejecute `destroy`; para un borrado definitivo, es el comportamiento esperado.
+- El volumen vive en una única zona de disponibilidad; no es una copia de seguridad. Para respaldo, programar *snapshots* (por ejemplo con Data Lifecycle Manager).
+- Las capturas de [`images/`](images/) corresponden a la versión **anterior** del despliegue (con reemplazo de instancia); funcionalmente la aplicación, el pipeline y el dashboard son los mismos.
+- Mejora aún posible: *remote write* a un Prometheus gestionado (p. ej. Amazon Managed Service for Prometheus) para no depender del disco de una instancia.
+
+## 14. Costos, limitaciones y mejoras
+
+**Costos aproximados:** una `t3.micro`, 20 GB de disco gp3, un volumen EBS de datos de 10 GB y una IP elástica asociada. **Destruir el stack al terminar la demo.**
 
 **Limitaciones conocidas**
 - La app se sirve por **HTTP**. En producción convendría HTTPS (certificado + balanceador o CloudFront) y activar `HTTPS_ONLY=true`.
-- Cada despliegue **reemplaza la instancia** (hay unos minutos de indisponibilidad; la IP elástica se conserva).
+- Los despliegues **ya no reemplazan la instancia** (ver [§13](#13-mejora-despliegue-sin-reemplazar-la-instancia-y-métricas-persistentes)); el contenedor `passfly` se recrea y hay unos segundos de corte.
 - Grafana queda abierto a internet si no se define `ADMIN_CIDR`; solo lo protege su contraseña.
 - El rol de CD usa `ec2:*`: amplio a propósito para simplificar; en producción conviene acotarlo.
 - Una sola instancia, sin alta disponibilidad ni *autoscaling*.
 
-**Posibles mejoras:** firma de imágenes con cosign y repositorio de artefactos (Proyecto 3), SonarQube, HTTPS, despliegue sin interrupción (ECS/Fargate o balanceador), alertas en Prometheus/Alertmanager.
+**Posibles mejoras:** firma de imágenes con cosign y repositorio de artefactos (Proyecto 3), SonarQube, HTTPS, despliegue sin ningún corte (ECS/Fargate o balanceador), alertas en Prometheus/Alertmanager.
 
-## 14. Estructura del repositorio
+## 15. Estructura del repositorio
 
 ```
 .
@@ -296,9 +351,10 @@ Carpeta [`docs/evidencias/`](docs/evidencias/). Capturas y/o video para la prese
 │   └── package.json
 ├── terraform/
 │   ├── bootstrap/              # S3 de estado, ECR, OIDC y roles IAM
-│   ├── main/                   # VPC + EC2 + Docker Compose
+│   ├── main/                   # VPC + EC2 + volumen de datos + documento SSM de despliegue
 │   └── monitoring/             # Prometheus y dashboard de Grafana
-├── docs/evidencias/            # Capturas y evidencias para la entrega
+├── images/                     # Capturas de evidencia
+├── sbom/                       # SBOM CycloneDX y SPDX
 ├── docker-compose.yml          # Stack local: app + Prometheus + Grafana
 └── .github/workflows/
     ├── bootstrap.yml

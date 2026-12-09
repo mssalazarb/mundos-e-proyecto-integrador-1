@@ -33,7 +33,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(passfly_passwords_generated_total)"
+          "expr": "sum(increase(passfly_passwords_generated_total[$__range]))"
         }
       ]
     },

@@ -31,16 +31,9 @@ resource "aws_instance" "app" {
   iam_instance_profile        = aws_iam_instance_profile.instance.name
   associate_public_ip_address = true
 
-  # Cada nueva imagen => nueva instancia (la IP elástica se conserva)
-  user_data_replace_on_change = true
-  user_data = templatefile("${path.module}/templates/cloud-init.yaml.tftpl", {
-    image            = local.image
-    grafana_password = random_password.grafana.result
-    prometheus_yml   = base64gzip(file("${local.monitoring_dir}/prometheus.yml"))
-    datasource_yml   = base64gzip(file("${local.monitoring_dir}/grafana/provisioning/datasources/datasource.yml"))
-    dashboards_yml   = base64gzip(file("${local.monitoring_dir}/grafana/provisioning/dashboards/dashboards.yml"))
-    dashboard_json   = base64gzip(file("${local.monitoring_dir}/grafana/dashboards/passfly.json"))
-  })
+  # Solo prepara el host (Docker). La app y el monitoreo se despliegan con el
+  # documento SSM de deploy.tf, así que la instancia NO se reemplaza en cada deploy.
+  user_data = file("${path.module}/templates/cloud-init.yaml.tftpl")
 
   metadata_options {
     http_endpoint               = "enabled"
@@ -57,8 +50,8 @@ resource "aws_instance" "app" {
   tags = { Name = "passfly-app" }
 
   lifecycle {
-    # Una AMI nueva no debe recrear la instancia por sí sola
-    ignore_changes = [ami]
+    # Una AMI nueva o un ajuste del cloud-init no deben recrear la instancia por sí solos
+    ignore_changes = [ami, user_data]
   }
 }
 

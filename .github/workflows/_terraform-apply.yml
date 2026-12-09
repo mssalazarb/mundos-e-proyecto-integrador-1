@@ -101,6 +101,43 @@ jobs:
       - name: Terraform apply
         run: terraform apply tfplan
 
+      # La instancia no se reemplaza: la imagen nueva se despliega por SSM sobre el EC2 existente.
+      # Prometheus y Grafana siguen corriendo y conservan sus métricas (volumen EBS).
+      - name: Desplegar contenedores (SSM)
+        if: ${{ inputs.action == 'apply' }}
+        run: |
+          id="$(terraform output -raw instance_id)"
+          doc="$(terraform output -raw deploy_document_name)"
+          image="$(terraform output -raw deployed_image)"
+
+          echo "Esperando al agente SSM de $id..."
+          status=""
+          for _ in $(seq 1 40); do
+            status="$(aws ssm describe-instance-information \
+              --filters "Key=InstanceIds,Values=$id" \
+              --query 'InstanceInformationList[0].PingStatus' --output text 2>/dev/null || true)"
+            [ "$status" = "Online" ] && break
+            sleep 15
+          done
+          [ "$status" = "Online" ] || { echo "::error::El agente SSM no está en línea"; exit 1; }
+
+          cmd="$(aws ssm send-command --instance-ids "$id" --document-name "$doc" \
+            --parameters "image=$image" --timeout-seconds 900 \
+            --query 'Command.CommandId' --output text)"
+          echo "Comando SSM: $cmd"
+
+          state="Pending"
+          for _ in $(seq 1 120); do
+            sleep 10
+            state="$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" \
+              --query 'Status' --output text 2>/dev/null || echo Pending)"
+            case "$state" in Pending|InProgress|Delayed) ;; *) break ;; esac
+          done
+
+          aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" \
+            --query '{salida:StandardOutputContent,errores:StandardErrorContent}' --output text || true
+          [ "$state" = "Success" ] || { echo "::error::Despliegue SSM terminó en estado $state"; exit 1; }
+
       - name: Resumen del despliegue
         if: ${{ inputs.action == 'apply' }}
         run: |
