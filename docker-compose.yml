@@ -1,6 +1,9 @@
 services:
   passfly:
-    build: ./passfly
+    build:
+      context: ./passfly
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
     image: passfly:local
     restart: unless-stopped
     ports:

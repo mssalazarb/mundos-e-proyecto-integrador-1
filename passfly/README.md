@@ -35,7 +35,7 @@ curl -s localhost:3000/api/v1/passwords -H 'Content-Type: application/json' \
 # {"passwords":["..."],"entropyBits":143,"strength":"muy fuerte"}
 ```
 
-Otros endpoints: `GET /health` y `GET /metrics` (Prometheus).
+Otros endpoints: `GET /health`, `GET /version` (versión, commit y fecha de construcción; los inyecta CI con `GIT_SHA` y `BUILD_TIME`) y `GET /metrics` (Prometheus, incluye `passfly_build_info`).
 
 ## Seguridad
 

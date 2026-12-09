@@ -11,6 +11,10 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
 COPY public ./public
+# Datos de la versión: los inyecta CI (build-args). Van al final para no invalidar la caché de dependencias.
+ARG GIT_SHA=dev
+ARG BUILD_TIME=local
+ENV GIT_SHA=$GIT_SHA BUILD_TIME=$BUILD_TIME
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

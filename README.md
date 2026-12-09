@@ -135,7 +135,7 @@ sec  ─┘
 | Job | Pasos |
 |---|---|
 | `lint` | `npm ci` → **ESLint** |
-| `test` | `npm ci` → **20 tests** (`node:test` + supertest): generador, API, cabeceras de seguridad, métricas, rate limit |
+| `test` | `npm ci` → **22 tests** (`node:test` + supertest): generador, API, versión, cabeceras de seguridad, métricas, rate limit |
 | `security` | `npm audit` (dependencias de producción, nivel alto) → **Snyk** `test` → Snyk `monitor` (registra el proyecto en app.snyk.io) |
 | `build` | **SBOM CycloneDX** → build Docker local → **SBOM SPDX** de la imagen → push a ECR con tag `<sha>` (solo en `main`) |
 
@@ -170,6 +170,7 @@ Monolito **Node.js 22 + Express** que sirve la interfaz web y la API. Sin autent
 |---|---|
 | `POST /api/v1/passwords` | Genera contraseñas. Cuerpo JSON con los parámetros |
 | `GET /health` | Healthcheck |
+| `GET /version` | Versión, commit y fecha de construcción de la imagen desplegada |
 | `GET /metrics` | Métricas de Prometheus |
 | `GET /` | Interfaz web |
 
@@ -219,6 +220,7 @@ En la instancia, `cloud-init` solo instala Docker; el documento SSM `passfly-dep
 ## 9. Observabilidad
 
 - La app expone en `/metrics`: `passfly_passwords_generated_total`, `passfly_http_request_duration_seconds` y las métricas estándar del proceso Node.js. Nunca incluyen contraseñas.
+- **Versión visible**: CI inyecta `GIT_SHA` y `BUILD_TIME` en la imagen (`build-args`). La web muestra `v1.1.0 · commit a1b2c3d` en el pie de página (lee `/version`) y la app publica `passfly_build_info{version,commit} 1`. Tras cada merge, recargar la web o el dashboard muestra el commit nuevo, y el panel *Historial de despliegues* añade una franja; las anteriores se conservan por el volumen persistente.
 - **Prometheus** recoge las métricas cada 15 s ([`prometheus.yml`](terraform/monitoring/prometheus.yml)) y las guarda **30 días** en un volumen EBS persistente: el histórico sobrevive a los despliegues ([§13](#13-mejora-despliegue-sin-reemplazar-la-instancia-y-métricas-persistentes)).
 - **Grafana** carga el *datasource* y el dashboard **PassFly - Overview** por aprovisionamiento ([`passfly.json`](terraform/monitoring/grafana/dashboards/passfly.json)), sin configuración manual:
 
@@ -226,6 +228,9 @@ En la instancia, `cloud-init` solo instala Docker; el documento SSM `passfly-dep
 |---|---|
 | Contraseñas generadas (total) | `sum(passfly_passwords_generated_total)` |
 | Latencia p95 | `histogram_quantile(0.95, …)` |
+| **Versión desplegada** | `passfly_build_info` (versión y commit actuales) |
+| **Tiempo desde el último despliegue** | `time() - process_start_time_seconds` |
+| **Historial de despliegues** | `passfly_build_info`: una franja por commit a lo largo de 7 días |
 | Servicio activo | `up{job="passfly"}` |
 | Errores 5xx (5 min) | peticiones con estado `5xx` |
 | Contraseñas por minuto | `rate(passfly_passwords_generated_total[1m])` |
@@ -258,7 +263,7 @@ Todo se ejecuta desde GitHub; nada corre en la máquina local. Guía completa y 
 cd passfly
 npm ci
 npm start          # http://localhost:3000
-npm test           # 20 tests
+npm test           # 22 tests
 npm run lint
 npm run sbom       # SBOM CycloneDX
 

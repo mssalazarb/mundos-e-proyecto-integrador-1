@@ -115,6 +115,11 @@ jobs:
         uses: aws-actions/amazon-ecr-login@v2
 
       # 1) Construir en local (la imagen queda en el daemon de Docker del runner)
+      #    GIT_SHA y BUILD_TIME se muestran en la web (/version) y en Grafana (passfly_build_info)
+      - name: Hora de construcción
+        id: time
+        run: echo "now=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
       - name: Build de la imagen
         uses: docker/build-push-action@v6
         with:
@@ -122,6 +127,9 @@ jobs:
           push: false
           load: true
           tags: passfly:${{ github.sha }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            BUILD_TIME=${{ steps.time.outputs.now }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}

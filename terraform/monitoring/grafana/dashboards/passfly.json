@@ -2,7 +2,7 @@
   "uid": "passfly-overview",
   "title": "PassFly - Overview",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "10s",
   "time": {
     "from": "now-30m",
@@ -13,6 +13,158 @@
   ],
   "panels": [
     {
+      "id": 10,
+      "type": "stat",
+      "title": "Versión desplegada",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 5
+      },
+      "options": {
+        "textMode": "name",
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (version, commit) (passfly_build_info{job=\"passfly\"})",
+          "legendFormat": "v{{version}} · {{commit}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Tiempo desde el último despliegue",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 5
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "time() - process_start_time_seconds{job=\"passfly\"}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "state-timeline",
+      "title": "Historial de despliegues (una franja por commit)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Cada fila es un commit desplegado; la franja muestra el periodo en que estuvo activo. Se conserva entre despliegues gracias al volumen persistente de Prometheus.",
+      "timeFrom": "7d",
+      "interval": "1m",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 7
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "never",
+        "rowHeight": 0.85,
+        "alignValue": "left",
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (version, commit) (passfly_build_info{job=\"passfly\"})",
+          "legendFormat": "v{{version}} · {{commit}}"
+        }
+      ]
+    },
+    {
       "id": 1,
       "type": "stat",
       "title": "Contraseñas generadas (total)",
@@ -22,7 +174,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 12,
         "w": 6,
         "h": 5
       },
@@ -47,7 +199,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 0,
+        "y": 12,
         "w": 6,
         "h": 5
       },
@@ -78,7 +230,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 12,
         "w": 6,
         "h": 5
       },
@@ -121,7 +273,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 0,
+        "y": 12,
         "w": 6,
         "h": 5
       },
@@ -146,7 +298,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 5,
+        "y": 17,
         "w": 12,
         "h": 8
       },
@@ -178,7 +330,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 5,
+        "y": 17,
         "w": 12,
         "h": 8
       },
@@ -210,7 +362,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 13,
+        "y": 25,
         "w": 12,
         "h": 8
       },
@@ -242,7 +394,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 13,
+        "y": 25,
         "w": 12,
         "h": 8
       },
@@ -274,7 +426,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 33,
         "w": 24,
         "h": 8
       },
