@@ -1,16 +1,15 @@
 name: CI PassFly
 
-# Valida, prueba, escanea y empaqueta la app. Solo corre si cambia passfly/.
+# Valida, prueba, escanea y empaqueta la app.
+#  - Pull request a main: lint + test + seguridad + build (no publica la imagen)
+#  - Push/merge a main:   lo anterior + publica la imagen en ECR; al terminar bien,
+#                         CD Deploy despliega esa imagen.
+# Corre ante CUALQUIER cambio (sin filtro de rutas): así CD siempre tiene una imagen con el SHA del merge.
 on:
   pull_request:
-    paths:
-      - "passfly/**"
-      - ".github/workflows/ci-passfly.yml"
+    branches: [main]
   push:
     branches: [main]
-    paths:
-      - "passfly/**"
-      - ".github/workflows/ci-passfly.yml"
   # Lo lanza el workflow Bootstrap para publicar la primera imagen (o se ejecuta a mano)
   workflow_dispatch:
 

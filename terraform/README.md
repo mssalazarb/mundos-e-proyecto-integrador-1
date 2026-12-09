@@ -3,7 +3,7 @@
 ```
 GitHub Actions ──OIDC──▶ AWS
   CI PassFly:  lint · test · Snyk · build ──▶ ECR (imagen :<sha>)
-  CD Deploy / Terraform: terraform apply (estado en S3) ──▶ VPC + EC2 (Docker Compose)
+  CD Deploy: terraform apply (estado en S3) ──▶ VPC + EC2 (Docker Compose)
                                                               ├─ passfly     :80
                                                               ├─ prometheus  (solo localhost)
                                                               └─ grafana     :3001 (solo admin_cidr)
@@ -62,11 +62,10 @@ Después puedes **borrar los secretos `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_K
 
 ### 4. Día a día
 
-| Cambias… | Pasa… |
+| Cuando… | Pasa… |
 |---|---|
-| `passfly/` | CI → ECR → CD Deploy (nueva imagen + `apply`) |
-| `terraform/` | Terraform: plan en el PR, `apply` al integrar en `main`, misma imagen |
-| Ambos en un commit | Corren los dos y se serializan; el resultado final usa la imagen nueva |
+| Abres un PR a `main` (cualquier cambio) | **CI PassFly** (lint, test, seguridad, build) y **Terraform** (`fmt`, `validate`, `plan` de solo lectura). No se despliega nada |
+| Haces **merge** a `main` | CI publica la imagen `:<sha>` en ECR y **CD Deploy** aplica Terraform y despliega por SSM |
 
 La URL de la app y de Grafana aparecen en el resumen del job de despliegue. La contraseña de Grafana (usuario `admin`) está en el estado remoto: `terraform output -raw grafana_admin_password` desde `terraform/main` tras un `terraform init` con el backend S3.
 

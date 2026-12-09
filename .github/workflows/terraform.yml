@@ -1,20 +1,12 @@
 name: Terraform
 
-# Solo infraestructura: se activa únicamente si cambia terraform/.
-#  - Pull request: fmt + validate + plan (solo lectura)
-#  - Push a main:  fmt + validate + apply, reutilizando la imagen ya desplegada
+# Validación de infraestructura en cada pull request a main:
+#  - fmt + validate (bootstrap y main)
+#  - plan de solo lectura (rol passfly-github-plan)
+# El apply NO está aquí: al hacer merge a main lo ejecuta CD Deploy.
 on:
   pull_request:
-    paths:
-      - "terraform/**"
-      - ".github/workflows/terraform.yml"
-      - ".github/workflows/_terraform-apply.yml"
-  push:
     branches: [main]
-    paths:
-      - "terraform/**"
-      - ".github/workflows/terraform.yml"
-      - ".github/workflows/_terraform-apply.yml"
 
 permissions:
   contents: read
@@ -40,7 +32,6 @@ jobs:
           done
 
   plan:
-    if: ${{ github.event_name == 'pull_request' }}
     needs: validate
     runs-on: ubuntu-latest
     permissions:
@@ -88,15 +79,3 @@ jobs:
             tail -n 40 plan.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-  apply:
-    if: ${{ github.event_name == 'push' }}
-    needs: validate
-    uses: ./.github/workflows/_terraform-apply.yml
-    with:
-      action: apply
-      ref: ${{ github.sha }}
-    secrets: inherit
-    permissions:
-      contents: read
-      id-token: write

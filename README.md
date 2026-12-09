@@ -58,7 +58,7 @@ flowchart LR
     subgraph GHA[GitHub Actions]
         ci[CI PassFly<br/>lint · test · Snyk · build · SBOM]
         cd[CD Deploy<br/>terraform apply]
-        tf[Terraform<br/>plan en PR · apply en main]
+        tf[Terraform<br/>fmt · validate · plan en PR]
     end
 
     gh --> ci
@@ -119,10 +119,10 @@ Cinco workflows en [`.github/workflows/`](.github/workflows/):
 | Workflow | Archivo | Se activa con | Función |
 |---|---|---|---|
 | **Bootstrap** | `bootstrap.yml` | Manual (una vez) | Crea el bucket S3 del estado, el repositorio ECR, el proveedor OIDC y los roles IAM. Es el único que usa claves estáticas |
-| **CI PassFly** | `ci-passfly.yml` | PR o push que toque `passfly/**`; manual | Valida, prueba, escanea, construye y publica la imagen |
-| **CD Deploy** | `cd-deploy.yml` | CI exitoso en `main`; manual | Despliega todo: aplica Terraform con la imagen recién publicada. Permite `destroy` |
-| **Terraform** | `terraform.yml` | PR o push que toque `terraform/**` | PR: `fmt` + `validate` + **plan** (solo lectura). `main`: **apply** reutilizando la imagen desplegada |
-| *(reutilizable)* | `_terraform-apply.yml` | Lo llaman CD Deploy y Terraform | `init` → `fmt` → `validate` → `plan` → `apply` → **despliegue por SSM**, serializado |
+| **CI PassFly** | `ci-passfly.yml` | **Todo PR a `main`** (sin filtro de rutas), push/merge a `main` y manual | PR: valida, prueba, escanea y construye. Merge: además publica la imagen en ECR |
+| **CD Deploy** | `cd-deploy.yml` | **Merge a `main`** (CI exitoso sobre ese push); manual | Despliegue continuo: `terraform apply` + despliegue por SSM con la imagen recién publicada. Permite `destroy` |
+| **Terraform** | `terraform.yml` | **Todo PR a `main`** | `fmt` + `validate` (bootstrap y main) + **plan** de solo lectura. No aplica nada |
+| *(reutilizable)* | `_terraform-apply.yml` | Lo llama CD Deploy | `init` → `fmt` → `validate` → `plan` → `apply` → **despliegue por SSM**, serializado |
 
 ### CI PassFly
 
@@ -144,13 +144,19 @@ La imagen **solo se publica si todos los jobs anteriores pasan**, y se construye
 ### CD Deploy y Terraform
 
 ```
-cambio en passfly/    ──▶ CI PassFly ──▶ ECR ──▶ CD Deploy ──▶ terraform apply (tag nuevo)
-cambio en terraform/  ──▶ Terraform  ──▶ PR: plan │ main: terraform apply (tag actual)
+Pull request a main ──▶ CI PassFly (lint · test · seguridad · build)
+                    └─▶ Terraform  (fmt · validate · plan)        ← nada se despliega
+
+Merge a main        ──▶ CI PassFly ──▶ imagen :sha en ECR ──▶ CD Deploy ──▶ terraform apply + deploy SSM
 ```
+
+- **Antes del merge** (pull request): se ejecutan CI, `terraform validate` y `terraform plan` ante cualquier cambio, sin importar qué archivos toque. Sirven como control de calidad previo; no despliegan.
+- **Después del merge**: CI publica la imagen y, si termina bien, **CD Deploy** despliega automáticamente. Es la única ruta de despliegue.
 
 - Los despliegues se **serializan** (`concurrency`): nunca hay dos `apply` sobre el mismo estado.
 - El despliegue usa el *environment* `production` (admite revisores obligatorios).
-- `terraform.yml` reutiliza el tag ya desplegado, leído del estado, por lo que cambiar infraestructura no obliga a reconstruir la imagen.
+- El plan del pull request usa el tag ya desplegado (leído del estado); el despliegue tras el merge usa la imagen construida con el SHA del merge.
+- Recomendado: en *Settings → Branches* proteger `main` exigiendo que pasen `CI PassFly` y `Terraform` antes de poder hacer merge.
 
 ## 5. La aplicación
 
@@ -242,7 +248,7 @@ Todo se ejecuta desde GitHub; nada corre en la máquina local. Guía completa y 
 
 3. **Ejecutar *Bootstrap*** (Actions → Bootstrap → *Run workflow*). Crea S3, ECR, OIDC y roles, y lanza CI.
 4. **CI publica la primera imagen y CD Deploy despliega.** Las URLs aparecen en el resumen del job.
-5. **Operación diaria**: cada cambio en `passfly/` o `terraform/` dispara el pipeline correspondiente.
+5. **Operación diaria**: se trabaja en una rama y se abre un pull request a `main` (corren CI, validate y plan). Al hacer merge, CD despliega.
 6. **Destruir** al terminar: Actions → *CD Deploy* → *Run workflow* → acción `destroy`.
 
 ## 11. Desarrollo local
