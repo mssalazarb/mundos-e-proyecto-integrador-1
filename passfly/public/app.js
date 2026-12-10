@@ -63,8 +63,8 @@ async function showVersion() {
     const res = await fetch('/version');
     if (!res.ok) return;
     const v = await res.json();
-    const built = v.builtAt && v.builtAt !== 'local' ? ` · construido ${v.builtAt.replace('T', ' ').replace('Z', ' UTC')}` : '';
-    $('version').textContent = `v${v.version} · commit ${v.commit}${built}`;
+    const date = v.builtAt && v.builtAt !== 'local' ? ` · desplegado ${v.builtAt.slice(0, 16).replace('T', ' ')} UTC` : '';
+    $('version').textContent = `v${v.version}${date}`;
   } catch {
     // La versión es informativa: si falla, no se muestra.
   }

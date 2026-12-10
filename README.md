@@ -220,7 +220,7 @@ En la instancia, `cloud-init` solo instala Docker; el documento SSM `passfly-dep
 ## 9. Observabilidad
 
 - La app expone en `/metrics`: `passfly_passwords_generated_total`, `passfly_http_request_duration_seconds` y las métricas estándar del proceso Node.js. Nunca incluyen contraseñas.
-- **Versión visible**: CI inyecta `GIT_SHA` y `BUILD_TIME` en la imagen (`build-args`). La web muestra `v1.1.0 · commit a1b2c3d` en el pie de página (lee `/version`) y la app publica `passfly_build_info{version,commit} 1`. Tras cada merge, recargar la web o el dashboard muestra el commit nuevo, y el panel *Historial de despliegues* añade una franja; las anteriores se conservan por el volumen persistente.
+- **Versión visible**: CI inyecta `GIT_SHA` y `BUILD_TIME` en la imagen (`build-args`). La web muestra `v1.1.1 · desplegado 2026-12-09 20:00 UTC` en el pie de página (lee `/version`; el commit solo se ve en Grafana y en el endpoint) y la app publica `passfly_build_info{version,commit} 1`. Tras cada merge, recargar la web o el dashboard muestra el commit nuevo, y el panel *Historial de despliegues* añade una franja; las anteriores se conservan por el volumen persistente.
 - **Prometheus** recoge las métricas cada 15 s ([`prometheus.yml`](terraform/monitoring/prometheus.yml)) y las guarda **30 días** en un volumen EBS persistente: el histórico sobrevive a los despliegues ([§13](#13-mejora-despliegue-sin-reemplazar-la-instancia-y-métricas-persistentes)).
 - **Grafana** carga el *datasource* y el dashboard **PassFly - Overview** por aprovisionamiento ([`passfly.json`](terraform/monitoring/grafana/dashboards/passfly.json)), sin configuración manual:
 
